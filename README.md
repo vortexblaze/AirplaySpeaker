@@ -117,3 +117,7 @@ WASAPI loopback of the chosen output -> jitter buffer -> pyatv RAOP sender -> sp
 | `HomePod output - tuning panel.url` | Opens the tuning panel |
 | `Login start - add.vbs`, `Login start - remove.vbs` | Start at login, or not |
 | `Stream to HomePod.bat` | Streams in a visible window, without follow mode |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
