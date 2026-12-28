@@ -147,7 +147,7 @@ class Tray:
     def poll(self) -> None:
         seen = PRESET_FILE.stat().st_mtime if PRESET_FILE.exists() else None
         while True:
-            self.state = call("/state")
+            self.state = call("/sync")
             try:
                 # Pick up presets edited by hand while the icon is running.
                 stamp = PRESET_FILE.stat().st_mtime if PRESET_FILE.exists() else None

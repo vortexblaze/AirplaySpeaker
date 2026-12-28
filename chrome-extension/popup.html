@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HomePod Video Sync</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #2e9e5b; }
+  body { font: 13px/1.4 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 14px 16px; width: 290px; }
+  h1 { font-size: 14px; margin: 0 0 2px; }
+  #status { margin: 0 0 12px; opacity: .8; min-height: 2.8em; }
+  #status b { font-size: 15px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
+  label { display: flex; align-items: center; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 24px; }
+  .row[hidden] { display: none; }
+  input[type=number] { width: 70px; font: inherit; padding: 2px 4px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .hint { font-size: 12px; opacity: .7; margin: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>HomePod Video Sync</h1>
+  <p id="status" role="status">Checking…</p>
+
+  <fieldset>
+    <label><input type="radio" name="mode" value="auto"> Follow the HomePod stream</label>
+    <div class="row" data-for="auto">
+      <label for="trim">Fine-tune</label>
+      <input type="range" id="trim" min="-150" max="150" step="5">
+      <output id="trimOut" for="trim"></output>
+    </div>
+    <label><input type="radio" name="mode" value="manual"> Fixed delay</label>
+    <div class="row" data-for="manual">
+      <input type="number" id="manual" min="0" max="2000" step="10" aria-label="Fixed delay in milliseconds"> ms
+    </div>
+    <label><input type="radio" name="mode" value="off"> Off</label>
+  </fieldset>
+
+  <p class="hint">Changes apply at once, with no page refresh. If lips move before the sound,
+    raise the fine-tune; if the sound comes first, lower it.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "HomePod Video Sync",
+  "version": "1.0.0",
+  "description": "Delays the picture of web video to match the late sound of the HomePod stream. Follows the streamer's delay automatically.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "HomePod Video Sync",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+  },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+}

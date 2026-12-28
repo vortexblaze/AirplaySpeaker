@@ -476,13 +476,19 @@ class Panel:
         saved = {"latency": self.args.latency, "buffer": self.args.buffer, "max_volume": self.args.max_volume}
         self.file.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
 
-    def snapshot(self) -> dict:
-        src = self.source if self.state == "streaming" else None
+    def summary(self) -> dict:
+        """The settings and state, for the tray icon and the browser extension. Unlike
+        snapshot() it reads no meters, so asking often does not disturb the panel's chart."""
         return {
             "state": self.state, "speaker": self.speaker, "limits": PANEL_LIMITS,
             "latency": self.args.latency, "buffer": self.args.buffer, "max_volume": self.args.max_volume,
             # Fitted to mic measurements on a HomePod mini: the head start counts twice.
             "delay_ms": 2 * self.args.latency + self.args.buffer + 40,
+        }
+
+    def snapshot(self) -> dict:
+        src = self.source if self.state == "streaming" else None
+        return self.summary() | {
             "fill_low_ms": src.take_fill_low_ms() if src else None,
             "gaps": src.underruns if src else None,
             "drops": src.overruns if src else None,
@@ -530,6 +536,8 @@ class Panel:
             return "200 OK", "text/html; charset=utf-8", self.page.read_bytes()
         if method == "GET" and path == "/state":
             return "200 OK", "application/json", as_json(self.snapshot())
+        if method == "GET" and path == "/sync":
+            return "200 OK", "application/json", as_json(self.summary())
         if method == "POST" and path == "/set":
             if headers.get("x-homepod-panel") != "1" or "application/json" not in headers.get("content-type", ""):
                 return "403 Forbidden", "text/plain", b"forbidden"

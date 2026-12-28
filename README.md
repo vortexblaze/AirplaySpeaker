@@ -75,9 +75,33 @@ Measured with a microphone at a HomePod mini:
 | 200 ms | 40 ms | about 0.48 s | an occasional short dropout |
 | under about 150 ms | | under about 0.35 s | dropouts become likely |
 
-A delay of a few tens of milliseconds is not reachable over AirPlay. For video, an
-audio offset in the player (VLC, mpv and similar) can cancel the delay; for games and
-calls nothing can.
+A delay of a few tens of milliseconds is not reachable over AirPlay. For web video the
+browser extension below delays the picture to match; for local files an audio offset in
+the player (VLC, mpv and similar) does the same; for games and calls nothing can.
+
+## Keeping web video in sync
+
+`chrome-extension/` holds "HomePod Video Sync", an extension for Chrome and Edge that
+shows the picture of web video late, by the same amount the sound is late. The sound is
+not touched.
+
+- It asks the streamer for its current delay (`http://127.0.0.1:8765/sync`), so
+  switching presets keeps the picture matched with nothing to type.
+- It switches itself off when the streamer is idle or not running.
+- Frames are kept on the graphics card and stored at the size shown on screen, so
+  playback stays smooth.
+- The popup has a fine-tune slider, a fixed-delay mode for use without the streamer,
+  and an off switch. Changes apply without refreshing the page.
+
+To load it:
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on "Developer mode".
+3. Choose "Load unpacked" and pick the `chrome-extension` folder.
+
+Limits: copy-protected video (Netflix and similar) is left as it is, and so is video a
+site does not allow to be copied. The extension talks to the streamer on port 8765; if
+you run the panel on another port, change it in `manifest.json` and `background.js`.
 
 ## Measuring it yourself
 
@@ -111,6 +135,7 @@ WASAPI loopback of the chosen output -> jitter buffer -> pyatv RAOP sender -> sp
 | `homepod_stream.py` | The streamer, with the tuning panel server |
 | `panel.html` | The tuning panel page |
 | `homepod_tray.pyw` | The tray icon |
+| `chrome-extension/` | Browser extension that delays web video to match the sound |
 | `measure_delay.py` | Microphone-based delay and dropout measurement |
 | `HomePod output - start in background.vbs` | Starts the streamer and tray icon hidden |
 | `HomePod output - stop background.bat` | Stops both |
