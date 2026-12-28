@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomePod stream tuning</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1f; --soft: #6b6b70; --line: #e3e1dc;
+    --accent: #2f6fde; --good: #1f8f4e; --warn: #b3620a; --bad: #c0362c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181a; --card: #222326; --ink: #f0f0f2; --soft: #a0a0a8; --line: #36373b;
+            --accent: #6aa0ff; --good: #4cc27d; --warn: #e0a04a; --bad: #f0776c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 32px; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; display: grid; gap: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .pill { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+          color: var(--soft); white-space: nowrap; }
+  .pill.on { color: var(--good); border-color: currentColor; }
+  .pill.busy { color: var(--warn); border-color: currentColor; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .delay { display: flex; align-items: baseline; gap: 10px; }
+  .delay b { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .soft { color: var(--soft); font-size: 13px; }
+  .row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; }
+  label { font-weight: 600; }
+  output { font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type=range] { width: 100%; margin: 10px 0 6px; accent-color: var(--accent); }
+  .hint { min-height: 1.4em; }
+  .hint.warn { color: var(--warn); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+  .stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stats .bad { color: var(--bad); }
+  canvas { width: 100%; height: 70px; display: block; margin-top: 8px; }
+  .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 10px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--good); transition: width .15s; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>HomePod stream tuning</h1>
+    <span class="pill" id="state">connecting to the streamer</span>
+  </header>
+
+  <section class="card">
+    <div class="delay"><b id="delay">–</b><span class="soft">ms from PC to speaker, roughly</span></div>
+    <div class="soft">Lower is snappier; higher rides out more Wi-Fi hiccups. Changes are saved as you make them.</div>
+  </section>
+
+  <section class="card">
+    <div class="row"><label for="latency">Head start</label><output id="latency-out">–</output></div>
+    <input type="range" id="latency" step="10">
+    <div class="soft hint" id="latency-hint">How far ahead the audio is sent. Counts twice in the delay. Releasing the slider reconnects: about 2 s of silence.</div>
+  </section>
+
+  <section class="card">
+    <div class="row"><label for="buffer">Buffer on the PC</label><output id="buffer-out">–</output></div>
+    <input type="range" id="buffer" step="5">
+    <div class="soft">Cushion against the PC being late. Applies at once, with a tiny skip.</div>
+  </section>
+
+  <section class="card">
+    <div class="row"><label for="max_volume">Maximum volume</label><output id="max_volume-out">–</output></div>
+    <input type="range" id="max_volume" step="5">
+    <div class="soft" id="volume-now">HomePod volume when the Windows slider is at 100.</div>
+  </section>
+
+  <section class="card">
+    <div class="stats">
+      <div><b id="gaps">–</b><span class="soft">gaps this stream</span></div>
+      <div><b id="fill">–</b><span class="soft">buffer low point, ms</span></div>
+      <div><b id="time">–</b><span class="soft">stream running</span></div>
+    </div>
+    <canvas id="chart" width="1000" height="140" aria-label="Buffer low point over the last minute"></canvas>
+    <div class="soft">Buffer low point over the last minute. The dashed line is the target; touching the bottom means an audible gap.</div>
+    <div class="meter" title="Sound level from the PC"><i id="level"></i></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const keys = ["latency", "buffer", "max_volume"];
+const units = { latency: " ms", buffer: " ms", max_volume: " %" };
+const history = [];            // buffer low points, 4 per second
+let held = null;               // slider being dragged: don't overwrite it from the server
+let timers = {};
+
+function show(key, value) { $(key + "-out").textContent = Math.round(value) + units[key]; }
+
+function send(changes) {
+  fetch("/set", { method: "POST", body: JSON.stringify(changes),
+                  headers: { "Content-Type": "application/json", "X-HomePod-Panel": "1" } })
+    .then(r => r.json()).then(render).catch(() => {});
+}
+
+for (const key of keys) {
+  const el = $(key);
+  el.addEventListener("pointerdown", () => held = key);
+  el.addEventListener("input", () => {
+    show(key, +el.value);
+    if (key === "latency") return;             // reconnects, so only when released
+    clearTimeout(timers[key]);
+    timers[key] = setTimeout(() => send({ [key]: +el.value }), 120);
+  });
+  el.addEventListener("change", () => { held = null; send({ [key]: +el.value }); });
+}
+
+function render(s) {
+  for (const key of keys) {
+    const el = $(key), [low, high] = s.limits[key];
+    el.min = low; el.max = key === "latency" ? 600 : key === "buffer" ? 150 : high;
+    if (held !== key) { el.value = s[key]; show(key, s[key]); }
+  }
+  const latency = held === "latency" ? +$("latency").value : s.latency;
+  const buffer = held === "buffer" ? +$("buffer").value : s.buffer;
+  $("delay").textContent = 2 * latency + buffer + 40;
+  const hint = $("latency-hint");
+  hint.classList.toggle("warn", latency < 150);
+  hint.textContent = latency < 150
+    ? "Below about 150 ms this HomePod started dropping out in tests."
+    : "How far ahead the audio is sent. Counts twice in the delay. Releasing the slider reconnects: about 2 s of silence.";
+
+  const pill = $("state"), on = s.state === "streaming";
+  pill.className = "pill" + (on ? " on" : s.state === "idle" ? "" : " busy");
+  pill.textContent = on ? "streaming to " + s.speaker
+    : s.state === "idle" ? "idle: HomePod is not the selected output" : s.state + "…";
+
+  $("gaps").textContent = on ? s.gaps : "–";
+  $("gaps").className = on && s.gaps > 0 ? "bad" : "";
+  $("fill").textContent = on ? s.fill_low_ms : "–";
+  $("time").textContent = on ? clock(s.seconds) : "–";
+  $("level").style.width = on ? Math.min(100, Math.sqrt(s.level) * 100) + "%" : "0";
+  $("volume-now").textContent = on && s.homepod_volume != null
+    ? `HomePod is at ${Math.round(s.homepod_volume)} % now (Windows slider ${Math.round(s.slider)} %).`
+    : "HomePod volume when the Windows slider is at 100.";
+  history.push(on ? s.fill_low_ms : null);
+  if (history.length > 240) history.shift();
+  draw(buffer);
+}
+
+function clock(sec) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+function draw(target) {
+  const c = $("chart"), g = c.getContext("2d"), css = getComputedStyle(document.documentElement);
+  const top = Math.max(target * 1.6, 40), y = v => c.height - 4 - (v / top) * (c.height - 8);
+  g.clearRect(0, 0, c.width, c.height);
+  g.strokeStyle = css.getPropertyValue("--line"); g.lineWidth = 2;
+  g.setLineDash([8, 8]); g.beginPath(); g.moveTo(0, y(target)); g.lineTo(c.width, y(target)); g.stroke();
+  g.setLineDash([]); g.beginPath(); g.moveTo(0, y(0)); g.lineTo(c.width, y(0)); g.stroke();
+  g.strokeStyle = css.getPropertyValue("--accent"); g.lineWidth = 3; g.beginPath();
+  let pen = false;
+  history.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    const x = c.width - (history.length - 1 - i) * (c.width / 239);
+    pen ? g.lineTo(x, y(Math.min(v, top))) : g.moveTo(x, y(Math.min(v, top)));
+    pen = true;
+  });
+  g.stroke();
+}
+
+async function poll() {
+  try { render(await (await fetch("/state")).json()); }
+  catch { const p = $("state"); p.className = "pill busy"; p.textContent = "streamer is not running"; }
+}
+poll(); setInterval(poll, 250);
+</script>
+</body>
+</html>

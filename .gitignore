@@ -1,0 +1,11 @@
+# Run-time files written by the streamer and the tray icon
+*.log
+homepod_settings.json
+homepod_presets.json
+
+# Python
+__pycache__/
+.venv/
+
+# Local tool settings
+.claude/
